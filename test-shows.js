@@ -9,7 +9,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 const adminApi = require('./netlify/functions/admin-api').handler;
 const { formatEuro, buildShows } = require('./build-shows');
-const { buildBunqTicketUrl, generateRefCode } = require('./tickets');
+const { formatEuroClient, getStockLabel } = require('./tickets');
 const { createQrSvg } = require('./qr');
 
 async function runTests() {
@@ -30,36 +30,20 @@ async function runTests() {
     const indexHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf-8');
     assert.ok(ticketsHtml.includes('8 januari 2027') && ticketsHtml.includes('€ 7,50'), 'tickets.html must contain 8 jan show');
     assert.ok(!ticketsHtml.includes('6 februari 2027'), 'tickets.html must hide 6 feb show while status is hidden');
-    assert.ok(ticketsHtml.includes('name="tickets"') && ticketsHtml.includes('bijzonderheden'), 'tickets.html must contain Netlify form & accessibility field');
+    assert.ok(ticketsHtml.includes('id="ticket-reservation-form"') && ticketsHtml.includes('id="ticket-order-status"') && ticketsHtml.includes('bijzonderheden'), 'tickets.html must contain Mollie ticket form, order status panel & accessibility field');
+    assert.ok(!ticketsHtml.includes('data-netlify="true"'), 'tickets.html must not expose a Netlify form for spambots');
     assert.ok(indexHtml.includes('<!-- SHOWS_FEATURE_START -->') && indexHtml.includes('8 januari 2027') && !indexHtml.includes('6 februari 2027'), 'index.html must show 8 jan and hide 6 feb');
+    assert.ok(!indexHtml.includes('name="tickets"'), 'index.html must not contain duplicate hidden tickets form');
 
-    // 2. Test bunq.me URL builder & QR SVG compatibility
-    console.log('2. Testing bunq.me URL generation and qr.js SVG encoding...');
-    const ref = generateRefCode('show-8-januari');
-    assert.ok(/^WIM-[A-Z0-9]+-\d{3}$/.test(ref), `Ref code should match format, got ${ref}`);
+    // 2. Test tickets-ui helpers & QR SVG for homepage donations
+    console.log('2. Testing tickets-ui helpers and qr.js SVG encoding...');
+    assert.strictEqual(formatEuroClient(7.5), '€ 7,50');
+    assert.strictEqual(getStockLabel({ lowStock: true, remaining: 1 }), 'Nog 1 kaart beschikbaar');
+    assert.strictEqual(getStockLabel({ lowStock: true, remaining: 5 }), 'Nog 5 kaarten beschikbaar');
+    assert.strictEqual(getStockLabel({ lowStock: false, remaining: 20 }), '');
 
-    const urlSingle = buildBunqTicketUrl({
-        amount: 7.5,
-        refCode: 'WIM-8JAN-123',
-        quantity: 1,
-        showDate: '8 januari 2027',
-        buyerName: 'Jan Jansen'
-    });
-    assert.ok(urlSingle.startsWith('https://bunq.me/Wimpie/7.50/'), 'Must start with bunq.me/Wimpie/7.50/');
-    assert.ok(urlSingle.length <= 98, `URL length ${urlSingle.length} must fit within 98 chars`);
-
-    const urlLong = buildBunqTicketUrl({
-        amount: 15,
-        refCode: 'WIM-8JAN-999',
-        quantity: 2,
-        showDate: '8 januari 2027',
-        buyerName: 'Maximiliaan Van Der Langenaam Tot Amsterdam Zuidoost'
-    });
-    assert.ok(urlLong.startsWith('https://bunq.me/Wimpie/15.00/'), 'Must format 15.00 properly');
-    assert.ok(urlLong.length <= 98, `Long buyer name URL (${urlLong.length}) must stay <= 98 bytes for qr.js`);
-
-    const qrSvg = createQrSvg(urlLong);
-    assert.ok(qrSvg.startsWith('<svg') && qrSvg.includes('<path d="M'), 'qr.js must generate valid SVG for bunq ticket URL');
+    const qrSvg = createQrSvg('https://bunq.me/Wimpie');
+    assert.ok(qrSvg.startsWith('<svg') && qrSvg.includes('<path d="M'), 'qr.js must generate valid SVG for bunq donation URL');
 
     // 3. Test admin-api GET & validation for shows
     console.log('3. Testing admin-api GET and validation for shows...');

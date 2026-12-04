@@ -123,14 +123,28 @@ function updateTtsButton(speaking) {
     }
 }
 
-function initBookingForm() {
-    const form = document.getElementById('boekingsformulier');
+function isRecaptchaMissing(form) {
+    const field = form.querySelector('[name="g-recaptcha-response"]');
+    return Boolean(field && !field.value.trim());
+}
+
+function bindNetlifyForm({ formId, submitBtnId, statusId, fallbackPath, successText, doneLabel }) {
+    const form = document.getElementById(formId);
     if (!form) return;
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
-        const submitBtn = document.getElementById('submit-btn');
-        const statusDiv = document.getElementById('form-status');
+        const submitBtn = document.getElementById(submitBtnId);
+        const statusDiv = document.getElementById(statusId);
+
+        if (isRecaptchaMissing(form)) {
+            if (statusDiv) {
+                statusDiv.className = 'p-4 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-sm';
+                statusDiv.textContent = 'Vink eerst "Ik ben geen robot" aan voordat u verzendt.';
+                statusDiv.classList.remove('hidden');
+            }
+            return;
+        }
 
         if (submitBtn) {
             submitBtn.disabled = true;
@@ -138,25 +152,24 @@ function initBookingForm() {
         }
 
         const formData = new FormData(form);
-        const action = form.getAttribute('action') || window.location.pathname || '/boeken';
+        const action = form.getAttribute('action') || window.location.pathname || fallbackPath;
         fetch(action, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams(formData).toString()
         })
             .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('Netwerkrespons was niet ok');
-                }
+                if (!response.ok) throw new Error('Netwerkrespons was niet ok');
                 if (statusDiv) {
                     statusDiv.className = 'p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 text-sm';
-                    statusDiv.textContent = 'Bedankt voor uw aanvraag! We hebben uw bericht ontvangen en nemen snel contact met u op.';
+                    statusDiv.textContent = successText;
                     statusDiv.classList.remove('hidden');
                 }
                 form.reset();
+                if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
                 if (submitBtn) {
                     submitBtn.disabled = false;
-                    submitBtn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i> Aanvraag Verzonden';
+                    submitBtn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> ${doneLabel}`;
                     if (typeof lucide !== 'undefined') lucide.createIcons();
                 }
             })
@@ -176,56 +189,25 @@ function initBookingForm() {
     });
 }
 
+function initBookingForm() {
+    bindNetlifyForm({
+        formId: 'boekingsformulier',
+        submitBtnId: 'submit-btn',
+        statusId: 'form-status',
+        fallbackPath: '/boeken',
+        successText: 'Bedankt voor uw aanvraag! We hebben uw bericht ontvangen en nemen snel contact met u op.',
+        doneLabel: 'Aanvraag Verzonden'
+    });
+}
+
 function initContactForm() {
-    const form = document.getElementById('contactformulier');
-    if (!form) return;
-
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        const submitBtn = document.getElementById('contact-submit-btn');
-        const statusDiv = document.getElementById('contact-status');
-
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Verzenden...';
-        }
-
-        const formData = new FormData(form);
-        const action = form.getAttribute('action') || window.location.pathname || '/contact';
-        fetch(action, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams(formData).toString()
-        })
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('Netwerkrespons was niet ok');
-                }
-                if (statusDiv) {
-                    statusDiv.className = 'p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 text-sm';
-                    statusDiv.textContent = 'Bedankt voor uw bericht! We hebben uw aanvraag ontvangen en nemen snel contact met u op.';
-                    statusDiv.classList.remove('hidden');
-                }
-                form.reset();
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i> Bericht Verzonden';
-                    if (typeof lucide !== 'undefined') lucide.createIcons();
-                }
-            })
-            .catch(function (error) {
-                console.error('Contactformulier fout:', error);
-                if (statusDiv) {
-                    statusDiv.className = 'p-4 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-sm';
-                    statusDiv.textContent = 'Er ging iets mis bij het verzenden. Bel ons gerust op 06-28143815 of mail naar wimpieweg@gmail.com.';
-                    statusDiv.classList.remove('hidden');
-                }
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerHTML = '<i data-lucide="send" class="w-4 h-4"></i> Probeer Opnieuw';
-                    if (typeof lucide !== 'undefined') lucide.createIcons();
-                }
-            });
+    bindNetlifyForm({
+        formId: 'contactformulier',
+        submitBtnId: 'contact-submit-btn',
+        statusId: 'contact-status',
+        fallbackPath: '/contact',
+        successText: 'Bedankt voor uw bericht! We hebben uw aanvraag ontvangen en nemen snel contact met u op.',
+        doneLabel: 'Bericht Verzonden'
     });
 }
 

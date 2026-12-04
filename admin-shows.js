@@ -113,7 +113,8 @@ window.adminShows = (function () {
             el('prev-show-status').textContent = st.text;
             el('prev-show-status').className = `px-2.5 py-0.5 rounded-full text-[11px] uppercase ${st.cls}`;
         }
-        if (el('prev-show-bunq')) el('prev-show-bunq').textContent = `https://bunq.me/Wimpie/${priceVal.toFixed(2)}`;
+        const slugVal = document.getElementById('show-slug')?.value || 'show';
+        if (el('prev-show-link')) el('prev-show-link').textContent = `/tickets?show=${slugVal}`;
     }
 
     function setFormValues(s = {}) {

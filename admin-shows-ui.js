@@ -58,8 +58,8 @@ window.adminShowsUi = (function () {
                     <p id="prev-show-desc" class="text-neutral-300 text-xs leading-relaxed">Korte beschrijving...</p>
                     <p id="prev-show-cap" class="text-xs font-mono text-neutral-400">Cap: max 100 kaarten</p>
                     <div class="p-3 rounded-xl bg-black/40 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] space-y-1">
-                        <span class="text-[10px] font-mono uppercase tracking-wider text-neutral-400 block">Voorbeeld bunq.me link (1 kaart)</span>
-                        <p id="prev-show-bunq" class="text-xs font-mono text-[#C85A32] break-all">https://bunq.me/Wimpie/7.50</p>
+                        <span class="text-[10px] font-mono uppercase tracking-wider text-neutral-400 block">Directe ticketlink</span>
+                        <p id="prev-show-link" class="text-xs font-mono text-[#C85A32] break-all">/tickets?show=show-8-januari</p>
                     </div>
                 </div>
             </div>`;

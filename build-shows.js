@@ -66,7 +66,7 @@ function renderShowCard(show) {
                     ${desc ? `<p class="text-neutral-300 text-sm leading-relaxed pt-1">${desc}</p>` : ''}
                 </div>
                 <div class="pt-2 flex items-center justify-between gap-4 border-t border-white/5">
-                    <span data-show-stock-note="${slug}" class="text-xs font-mono text-neutral-400">0% servicekosten via bunq.me</span>
+                    <span data-show-stock-note="${slug}" class="text-xs font-mono text-neutral-400">Direct via iDEAL - geen servicekosten</span>
                     <button type="button" data-select-show="${slug}" ${isSoldOut ? 'disabled' : ''} class="h-10 px-5 rounded-full ${isSoldOut ? 'bg-white/5 text-neutral-500 cursor-not-allowed' : 'bg-[#C85A32] hover:bg-[#B34E2A] text-white shadow-[0_0_0_1px_rgba(200,90,50,0.5)]'} text-xs font-mono uppercase tracking-wider transition">${isSoldOut ? 'Uitverkocht' : 'Kies deze show'}</button>
                 </div>
             </article>`;
@@ -135,7 +135,7 @@ function renderTicketsPage(data) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Shows &amp; Kaarten | Wimpie &amp; de Domino's</title>
-    <meta name="description" content="Bestel direct kaarten zonder servicekosten voor de live shows van Wimpie &amp; de Domino's via de gastenlijst en iDEAL (bunq.me).">
+    <meta name="description" content="Bestel direct kaarten zonder servicekosten voor de live shows van Wimpie &amp; de Domino's via iDEAL.">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/icons/favicon-32x32.png" type="image/png" sizes="32x32">
     <link rel="icon" href="/icons/favicon-16x16.png" type="image/png" sizes="16x16">
@@ -148,7 +148,6 @@ function renderTicketsPage(data) {
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="qr.js" defer></script>
     <script src="app.js" defer></script>
     <script src="tickets-ui.js" defer></script>
     <script src="tickets.js" defer></script>
@@ -170,7 +169,7 @@ function renderTicketsPage(data) {
         <div class="max-w-3xl space-y-3">
             <span class="inline-block text-xs font-mono uppercase tracking-[0.25em] text-[#C85A32]">Gastenlijst &amp; Kaartverkoop</span>
             <h1 class="font-serif text-4xl sm:text-5xl lg:text-6xl font-semibold text-white tracking-[-0.035em] leading-[1.05]">Live Shows &amp; Kaarten</h1>
-            <p class="text-neutral-300 text-base sm:text-lg leading-relaxed">Reserveer je plek op de gastenlijst en reken direct zonder extra servicekosten af via iDEAL (bunq.me). Aan de deur kom je binnen op naam.</p>
+            <p class="text-neutral-300 text-base sm:text-lg leading-relaxed">Kies je show, reken direct af via iDEAL en ontvang meteen je bevestiging. Aan de deur kom je binnen op naam.</p>
         </div>
     </section>
     <main class="max-w-7xl mx-auto w-full px-4 sm:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start flex-1">
@@ -179,11 +178,8 @@ ${cardsHtml}
         </div>
         <aside class="lg:col-span-5 lg:sticky lg:top-20 bg-[#141414] rounded-2xl p-6 sm:p-8 shadow-[0_0_0_1px_rgba(255,255,255,0.1)]">
             <div id="ticket-step-form" class="space-y-5">
-                <div><span class="text-xs font-mono uppercase tracking-[0.2em] text-[#C85A32]">Stap 1 van 2</span><h2 class="font-serif text-2xl font-semibold text-white mt-1">Zet jezelf op de gastenlijst</h2></div>
-                <form id="ticket-reservation-form" name="tickets" method="POST" data-netlify="true" netlify-honeypot="bot-field" class="space-y-4">
-                    <input type="hidden" name="form-name" value="tickets" /><input type="hidden" name="bot-field" />
-                    <input type="hidden" id="ticket-ref-input" name="referentiecode" /><input type="hidden" id="ticket-total-input" name="totaalbedrag" />
-                    <input type="hidden" id="ticket-show-title-input" name="show_titel" /><input type="hidden" id="ticket-show-date-input" name="show_datum" />
+                <div><span class="text-xs font-mono uppercase tracking-[0.2em] text-[#C85A32]">Kaarten bestellen</span><h2 class="font-serif text-2xl font-semibold text-white mt-1">Bestel je tickets</h2></div>
+                <form id="ticket-reservation-form" class="space-y-4">
                     <div><label for="ticket-show-select" class="block text-xs font-mono uppercase tracking-wider text-neutral-400 mb-1.5">Kies een show *</label><select id="ticket-show-select" name="show_slug" required class="w-full h-11 px-3.5 rounded-xl bg-black/60 text-white text-sm shadow-[0_0_0_1px_rgba(255,255,255,0.12)] focus:outline-none focus:ring-2 focus:ring-white">${optionsHtml}</select></div>
                     <div>
                         <label for="ticket-qty" class="block text-xs font-mono uppercase tracking-wider text-neutral-400 mb-1.5">Aantal kaarten *</label>
@@ -201,27 +197,40 @@ ${cardsHtml}
                     <div><label for="ticket-notes" class="block text-xs font-mono uppercase tracking-wider text-neutral-400 mb-1.5">Rolstoelplek of bijzonderheden (optioneel)</label><input type="text" id="ticket-notes" name="bijzonderheden" placeholder="Bijv. 1 rolstoelplek gewenst" class="w-full h-11 px-3.5 rounded-xl bg-black/60 text-white text-sm shadow-[0_0_0_1px_rgba(255,255,255,0.12)] focus:outline-none focus:ring-2 focus:ring-white"></div>
                     <div class="p-4 rounded-xl bg-white/5 shadow-[0_0_0_1px_rgba(255,255,255,0.08)] space-y-1">
                         <div id="ticket-price-summary" class="flex items-center justify-between text-xs font-mono text-neutral-300"></div>
-                        <p class="text-[11px] font-mono text-neutral-400">0% servicekosten - direct via bunq.me</p>
+                        <p class="text-[11px] font-mono text-neutral-400">Veilig afrekenen via iDEAL (Mollie) - geen servicekosten</p>
                     </div>
                     <div id="ticket-form-error" class="hidden p-3 rounded-xl bg-red-950/60 text-red-300 text-xs font-mono"></div>
-                    <button type="submit" id="ticket-submit-btn" class="w-full h-12 rounded-full bg-[#C85A32] hover:bg-[#B34E2A] text-white text-xs font-mono font-medium uppercase tracking-wider shadow-[0_0_0_1px_rgba(200,90,50,0.5)] transition">Reserveer &amp; Ga naar Betalen</button>
+                    <button type="submit" id="ticket-submit-btn" class="w-full h-12 rounded-full bg-[#C85A32] hover:bg-[#B34E2A] text-white text-xs font-mono font-medium uppercase tracking-wider shadow-[0_0_0_1px_rgba(200,90,50,0.5)] transition">Betaal via iDEAL</button>
                 </form>
             </div>
-            <div id="ticket-step-payment" class="hidden space-y-5">
-                <div class="space-y-1"><span class="text-xs font-mono uppercase tracking-[0.2em] text-emerald-400">Stap 2 van 2 - Gastenlijst bevestigd</span><h2 class="font-serif text-2xl font-semibold text-white">Rond je betaling af</h2></div>
-                <div class="p-4 rounded-xl bg-black/50 shadow-[0_0_0_1px_rgba(255,255,255,0.08)] space-y-2 text-xs font-mono">
-                    <div class="flex justify-between"><span class="text-neutral-400">Referentie</span><span id="pay-ref-code" class="text-[#C85A32] font-semibold"></span></div>
-                    <div class="flex justify-between"><span class="text-neutral-400">Naam</span><span id="pay-guest-name" class="text-white"></span></div>
-                    <div class="flex justify-between"><span class="text-neutral-400">Show</span><span id="pay-show-label" class="text-white text-right"></span></div>
-                    <div class="flex justify-between"><span class="text-neutral-400">Aantal</span><span id="pay-qty-label" class="text-white"></span></div>
-                    <div class="flex justify-between pt-2 border-t border-white/10"><span class="text-neutral-300">Totaal</span><span id="pay-total-display" class="text-white font-semibold text-sm"></span></div>
+            <div id="ticket-order-status" class="hidden space-y-5">
+                <div id="order-status-loading" class="p-6 rounded-xl bg-black/40 text-center space-y-2">
+                    <p class="text-xs font-mono uppercase tracking-wider text-[#C85A32]">Even geduld</p>
+                    <p class="text-sm text-neutral-200">Betaling controleren...</p>
                 </div>
-                <a id="pay-bunq-btn" href="https://bunq.me/Wimpie" target="_blank" rel="noopener noreferrer" class="w-full h-12 px-6 rounded-full bg-[#C85A32] hover:bg-[#B34E2A] text-white text-xs font-mono font-medium uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_0_1px_rgba(200,90,50,0.5)] transition"><span>Betaal via iDEAL (bunq.me)</span></a>
-                <div class="flex flex-col items-center text-center space-y-3 pt-2">
-                    <div id="pay-bunq-qr" class="w-44 h-44 p-2 rounded-2xl bg-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)]"></div>
-                    <p class="text-xs font-mono text-neutral-400">Of scan deze QR-code met je camera of bank-app</p>
+                <div id="order-status-paid" class="hidden space-y-4">
+                    <div class="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/30 space-y-1">
+                        <p class="text-sm font-semibold text-emerald-300">Betaling gelukt! Je staat op de gastenlijst.</p>
+                        <p id="order-email-status" class="text-xs text-emerald-200/90 leading-relaxed"></p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-black/50 shadow-[0_0_0_1px_rgba(255,255,255,0.08)] space-y-2 text-xs font-mono">
+                        <div class="flex justify-between"><span class="text-neutral-400">Referentie</span><span id="order-ref-code" class="text-[#C85A32] font-semibold"></span></div>
+                        <div class="flex justify-between"><span class="text-neutral-400">Naam</span><span id="order-guest-name" class="text-white"></span></div>
+                        <div class="flex justify-between gap-3"><span class="text-neutral-400">Show</span><span id="order-show-label" class="text-white text-right"></span></div>
+                        <div class="flex justify-between gap-3"><span class="text-neutral-400">Locatie</span><span id="order-location-label" class="text-neutral-300 text-right"></span></div>
+                        <div class="flex justify-between"><span class="text-neutral-400">Aantal</span><span id="order-qty-label" class="text-white"></span></div>
+                        <div class="flex justify-between pt-2 border-t border-white/10"><span class="text-emerald-400">Betaald (iDEAL)</span><span id="order-total-display" class="text-white font-semibold text-sm"></span></div>
+                    </div>
+                    <p class="text-xs text-neutral-400 leading-relaxed">Aan de deur kom je binnen op jouw naam en referentiecode.</p>
+                    <button type="button" id="order-back-btn" class="w-full h-10 rounded-full bg-white/5 hover:bg-white/10 text-neutral-200 text-xs font-mono uppercase tracking-wider transition">Nieuwe bestelling plaatsen</button>
                 </div>
-                <button type="button" id="pay-reset-btn" class="w-full h-10 rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-mono uppercase tracking-wider transition">Nieuwe reservering maken</button>
+                <div id="order-status-failed" class="hidden space-y-4">
+                    <div class="p-4 rounded-xl bg-amber-950/60 border border-amber-500/30 space-y-1">
+                        <p class="text-sm font-semibold text-amber-300">Betaling niet afgerond</p>
+                        <p id="order-failed-text" class="text-xs text-amber-200/90 leading-relaxed">De betaling is geannuleerd of verlopen. Er is niets gereserveerd en niets afgeschreven.</p>
+                    </div>
+                    <button type="button" id="order-retry-btn" class="w-full h-11 rounded-full bg-[#C85A32] hover:bg-[#B34E2A] text-white text-xs font-mono uppercase tracking-wider transition">Opnieuw proberen</button>
+                </div>
             </div>
         </aside>
     </main>
