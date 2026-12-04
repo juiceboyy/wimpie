@@ -13,7 +13,8 @@
       "refCode": "WIM-8JANUA-483",
       "slug": "show-8-januari",
       "qty": 1,
-      "at": "2026-12-04T15:07:16.366Z"
+      "at": "2026-12-04T15:07:16.366Z",
+      "emailed": true
     }
   ],
   "updatedAt": "2026-12-04T15:07:16.369Z"
