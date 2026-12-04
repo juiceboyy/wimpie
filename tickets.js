@@ -160,6 +160,12 @@ function initTicketsModule() {
         const existingInfo = show ? availabilityMap.get(show.slug) : null;
         if (!show || show.status === 'sold_out' || (existingInfo && existingInfo.soldOut)) return;
 
+        const recaptchaField = form.querySelector('[name="g-recaptcha-response"]');
+        if (recaptchaField && !recaptchaField.value.trim()) {
+            showError('Vink eerst "Ik ben geen robot" aan voordat je reserveert.');
+            return;
+        }
+
         const qty = Math.max(1, Math.min(getMaxAllowedQty(show), parseInt(qtyInput?.value || '1', 10) || 1));
         const total = (Number(show.price) || 0) * qty;
         const refCode = ui.generateRefCode(show.slug);
@@ -232,11 +238,13 @@ function initTicketsModule() {
 
         const paymentUrl = ui.buildBunqTicketUrl({ amount: total, refCode, quantity: qty, showDate: show.date, buyerName });
         ui.renderPaymentStep({ refCode, buyerName, show, qty, total, paymentUrl });
+        if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
         updateSummary();
     });
 
     document.getElementById('pay-reset-btn')?.addEventListener('click', () => {
         form.reset();
+        if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
         selectShow(shows[0]?.slug || '');
         stepPayment.classList.add('hidden');
         stepForm.classList.remove('hidden');

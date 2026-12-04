@@ -186,7 +186,7 @@
                 <p class="text-neutral-400 text-sm">Vul het formulier in voor een aanmelding voor dagbesteding of een algemene vraag.</p>
             </div>
 
-            <form id="contactformulier" name="contact" method="POST" action="/contact" data-netlify="true" netlify netlify-honeypot="bot-field" data-netlify-honeypot="bot-field" class="max-w-2xl mx-auto space-y-4">
+            <form id="contactformulier" name="contact" method="POST" action="/contact" data-netlify="true" netlify data-netlify-recaptcha="true" netlify-honeypot="bot-field" data-netlify-honeypot="bot-field" class="max-w-2xl mx-auto space-y-4">
                 <input type="hidden" name="form-name" value="contact" />
                 <p class="hidden">
                     <label>Niet invullen: <input name="bot-field" /></label>
@@ -241,6 +241,7 @@
                         class="w-full p-4 rounded-xl bg-white/5 shadow-[0_0_0_1px_rgba(255,255,255,0.12)] text-white text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#141414]" required></textarea>
                 </div>
 
+                <div data-netlify-recaptcha="true"></div>
                 <div id="contact-status" class="hidden p-4 rounded-xl text-sm font-medium"></div>
 
                 <button type="submit" id="contact-submit-btn"

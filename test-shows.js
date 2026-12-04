@@ -31,7 +31,10 @@ async function runTests() {
     assert.ok(ticketsHtml.includes('8 januari 2027') && ticketsHtml.includes('€ 7,50'), 'tickets.html must contain 8 jan show');
     assert.ok(!ticketsHtml.includes('6 februari 2027'), 'tickets.html must hide 6 feb show while status is hidden');
     assert.ok(ticketsHtml.includes('name="tickets"') && ticketsHtml.includes('bijzonderheden'), 'tickets.html must contain Netlify form & accessibility field');
+    assert.ok(ticketsHtml.includes('data-netlify-recaptcha="true"') && ticketsHtml.includes('<div data-netlify-recaptcha="true"></div>'), 'tickets.html must include Netlify reCAPTCHA 2 widget');
+    assert.ok(ticketsHtml.includes('<input name="bot-field"'), 'tickets.html must use CSS-hidden text input for honeypot');
     assert.ok(indexHtml.includes('<!-- SHOWS_FEATURE_START -->') && indexHtml.includes('8 januari 2027') && !indexHtml.includes('6 februari 2027'), 'index.html must show 8 jan and hide 6 feb');
+    assert.ok(!indexHtml.includes('name="tickets"'), 'index.html must not contain duplicate hidden tickets form');
 
     // 2. Test bunq.me URL builder & QR SVG compatibility
     console.log('2. Testing bunq.me URL generation and qr.js SVG encoding...');

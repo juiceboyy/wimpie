@@ -180,8 +180,9 @@ ${cardsHtml}
         <aside class="lg:col-span-5 lg:sticky lg:top-20 bg-[#141414] rounded-2xl p-6 sm:p-8 shadow-[0_0_0_1px_rgba(255,255,255,0.1)]">
             <div id="ticket-step-form" class="space-y-5">
                 <div><span class="text-xs font-mono uppercase tracking-[0.2em] text-[#C85A32]">Stap 1 van 2</span><h2 class="font-serif text-2xl font-semibold text-white mt-1">Zet jezelf op de gastenlijst</h2></div>
-                <form id="ticket-reservation-form" name="tickets" method="POST" data-netlify="true" netlify-honeypot="bot-field" class="space-y-4">
-                    <input type="hidden" name="form-name" value="tickets" /><input type="hidden" name="bot-field" />
+                <form id="ticket-reservation-form" name="tickets" method="POST" data-netlify="true" data-netlify-recaptcha="true" netlify-honeypot="bot-field" class="space-y-4">
+                    <input type="hidden" name="form-name" value="tickets" />
+                    <p class="hidden"><label>Niet invullen: <input name="bot-field" /></label></p>
                     <input type="hidden" id="ticket-ref-input" name="referentiecode" /><input type="hidden" id="ticket-total-input" name="totaalbedrag" />
                     <input type="hidden" id="ticket-show-title-input" name="show_titel" /><input type="hidden" id="ticket-show-date-input" name="show_datum" />
                     <div><label for="ticket-show-select" class="block text-xs font-mono uppercase tracking-wider text-neutral-400 mb-1.5">Kies een show *</label><select id="ticket-show-select" name="show_slug" required class="w-full h-11 px-3.5 rounded-xl bg-black/60 text-white text-sm shadow-[0_0_0_1px_rgba(255,255,255,0.12)] focus:outline-none focus:ring-2 focus:ring-white">${optionsHtml}</select></div>
@@ -203,6 +204,7 @@ ${cardsHtml}
                         <div id="ticket-price-summary" class="flex items-center justify-between text-xs font-mono text-neutral-300"></div>
                         <p class="text-[11px] font-mono text-neutral-400">0% servicekosten - direct via bunq.me</p>
                     </div>
+                    <div data-netlify-recaptcha="true"></div>
                     <div id="ticket-form-error" class="hidden p-3 rounded-xl bg-red-950/60 text-red-300 text-xs font-mono"></div>
                     <button type="submit" id="ticket-submit-btn" class="w-full h-12 rounded-full bg-[#C85A32] hover:bg-[#B34E2A] text-white text-xs font-mono font-medium uppercase tracking-wider shadow-[0_0_0_1px_rgba(200,90,50,0.5)] transition">Reserveer &amp; Ga naar Betalen</button>
                 </form>
