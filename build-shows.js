@@ -210,7 +210,11 @@ ${cardsHtml}
                 </form>
             </div>
             <div id="ticket-step-payment" class="hidden space-y-5">
-                <div class="space-y-1"><span class="text-xs font-mono uppercase tracking-[0.2em] text-emerald-400">Stap 2 van 2 - Gastenlijst bevestigd</span><h2 class="font-serif text-2xl font-semibold text-white">Rond je betaling af</h2></div>
+                <div class="space-y-1"><span class="text-xs font-mono uppercase tracking-[0.2em] text-emerald-400">Stap 2 van 2</span><h2 class="font-serif text-2xl font-semibold text-white">Rond je betaling af</h2></div>
+                <div id="pay-confirm-banner" class="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/30 space-y-1">
+                    <p class="text-sm font-semibold text-emerald-300">Je staat op de gastenlijst!</p>
+                    <p id="pay-email-status" class="text-xs text-emerald-200/90 leading-relaxed"></p>
+                </div>
                 <div class="p-4 rounded-xl bg-black/50 shadow-[0_0_0_1px_rgba(255,255,255,0.08)] space-y-2 text-xs font-mono">
                     <div class="flex justify-between"><span class="text-neutral-400">Referentie</span><span id="pay-ref-code" class="text-[#C85A32] font-semibold"></span></div>
                     <div class="flex justify-between"><span class="text-neutral-400">Naam</span><span id="pay-guest-name" class="text-white"></span></div>
@@ -223,7 +227,14 @@ ${cardsHtml}
                     <div id="pay-bunq-qr" class="w-44 h-44 p-2 rounded-2xl bg-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)]"></div>
                     <p class="text-xs font-mono text-neutral-400">Of scan deze QR-code met je camera of bank-app</p>
                 </div>
-                <button type="button" id="pay-reset-btn" class="w-full h-10 rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-mono uppercase tracking-wider transition">Nieuwe reservering maken</button>
+                <div id="pay-final-notice" class="hidden p-4 rounded-xl bg-emerald-950/70 border border-emerald-500/40 space-y-1">
+                    <p class="text-sm font-semibold text-emerald-300">Bedankt voor je bestelling!</p>
+                    <p id="pay-final-text" class="text-xs text-emerald-200/90 leading-relaxed"></p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" id="pay-done-btn" class="w-full h-10 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-mono uppercase tracking-wider transition">Ik heb betaald</button>
+                    <button type="button" id="pay-reset-btn" class="w-full h-10 rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-mono uppercase tracking-wider transition">Nieuwe reservering</button>
+                </div>
             </div>
         </aside>
     </main>

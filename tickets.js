@@ -170,6 +170,8 @@ function initTicketsModule() {
         const total = (Number(show.price) || 0) * qty;
         const refCode = ui.generateRefCode(show.slug);
         const buyerName = (document.getElementById('ticket-name')?.value || '').trim();
+        const email = (document.getElementById('ticket-email')?.value || '').trim();
+        const notes = (document.getElementById('ticket-notes')?.value || '').trim();
 
         document.getElementById('ticket-ref-input').value = refCode;
         document.getElementById('ticket-total-input').value = ui.formatEuroClient(total);
@@ -236,11 +238,27 @@ function initTicketsModule() {
             }
         }
 
+        let emailSent = false;
+        if (reservedServerSide && email) {
+            try {
+                const mailRes = await fetch('/api/tickets-api', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'confirm_email', showSlug: show.slug, refCode, buyerName, email, notes })
+                });
+                const mailData = mailRes.ok ? await mailRes.json().catch(() => ({})) : {};
+                emailSent = Boolean(mailData && mailData.emailSent);
+            } catch (_) { /* email fout blokkeert betaling niet */ }
+        }
+
         const paymentUrl = ui.buildBunqTicketUrl({ amount: total, refCode, quantity: qty, showDate: show.date, buyerName });
-        ui.renderPaymentStep({ refCode, buyerName, show, qty, total, paymentUrl });
+        ui.renderPaymentStep({ refCode, buyerName, email, show, qty, total, paymentUrl, emailSent });
         if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
         updateSummary();
     });
+
+    document.getElementById('pay-bunq-btn')?.addEventListener('click', () => ui.showFinalPaymentNotice());
+    document.getElementById('pay-done-btn')?.addEventListener('click', () => ui.showFinalPaymentNotice());
 
     document.getElementById('pay-reset-btn')?.addEventListener('click', () => {
         form.reset();

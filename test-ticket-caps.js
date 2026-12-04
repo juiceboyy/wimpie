@@ -10,6 +10,7 @@ const adminApi = require('./netlify/functions/admin-api').handler;
 const ticketsApi = require('./netlify/functions/tickets-api').handler;
 const { validateShows, validateTicketCountUpdate } = require('./netlify/functions/admin-validators');
 const { resolveLocalStatePath, resolveEnvironmentKey, STATE_BRANCH } = require('./netlify/functions/ticket-store');
+const { buildConfirmationEmail } = require('./netlify/functions/ticket-email');
 
 const LOCAL_EVENT = { headers: { host: 'localhost:3000' } };
 
@@ -200,6 +201,52 @@ async function runTests() {
         assert.strictEqual(branchCreated, true, 'Should auto-create ticket-counts branch');
         assert.strictEqual(putAttempts, 2, 'Should retry PUT once on 409 conflict');
         assert.strictEqual(JSON.parse(res.body).availability.sold, 7, 'Retried write must read updated count 5 + 2 = 7');
+
+        // 5. Test confirmation email template & confirm_email endpoint
+        console.log('5. Testing confirmation email template and confirm_email endpoint...');
+        delete process.env.GITHUB_TOKEN;
+        delete process.env.BREVO_API_KEY;
+        const mail = buildConfirmationEmail({
+            show: showJan,
+            refCode: 'WIM-8JAN-555',
+            buyerName: 'Ro <Test>',
+            quantity: 2,
+            total: 15,
+            notes: '1 rolstoel',
+            paymentUrl: 'https://bunq.me/Wimpie/15.00/WIM-8JAN-555'
+        });
+        assert.ok(mail.htmlContent.includes('WIM-8JAN-555') && mail.htmlContent.includes('Ro &lt;Test&gt;'), 'Must escape HTML and include refCode');
+        assert.ok(mail.htmlContent.includes('https://bunq.me/Wimpie/15.00/') && !mail.htmlContent.includes('—'), 'Must include bunq link and no em-dashes');
+
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-UNKNOWN', buyerName: 'Ro', email: 'ro@example.com' }) });
+        assert.strictEqual(res.statusCode, 404, 'Unknown refCode must return 404');
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'bad-email' }) });
+        assert.strictEqual(res.statusCode, 400, 'Invalid email must return 400');
+
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(JSON.parse(res.body).reason, 'not_configured');
+
+        process.env.BREVO_API_KEY = 'xkeysib-fake-key';
+        let brevoCalls = 0;
+        global.fetch = async (url, opts = {}) => {
+            if (url === 'https://api.brevo.com/v3/smtp/email') {
+                brevoCalls++;
+                assert.strictEqual(opts.headers['api-key'], 'xkeysib-fake-key');
+                return { ok: true, status: 201, json: async () => ({ messageId: '<msg-1>' }) };
+            }
+            return { ok: false, status: 500 };
+        };
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(JSON.parse(res.body).emailSent, true);
+        assert.strictEqual(brevoCalls, 1);
+
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
+        global.fetch = originalFetch;
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(JSON.parse(res.body).alreadySent, true);
+        assert.strictEqual(brevoCalls, 1, 'Second confirm_email call must not re-send via Brevo');
 
         console.log('--- All Ticket Cap & Counter Tests Passed! ---');
     } finally {

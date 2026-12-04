@@ -82,12 +82,26 @@ function applyCardAvailability(slug, info) {
     }
 }
 
-function renderPaymentStep({ refCode, buyerName, show, qty, total, paymentUrl }) {
+function renderPaymentStep({ refCode, buyerName, email, show, qty, total, paymentUrl, emailSent }) {
     document.getElementById('pay-ref-code').textContent = refCode;
     document.getElementById('pay-guest-name').textContent = buyerName;
     document.getElementById('pay-show-label').textContent = `${show.title} - ${show.date}`;
     document.getElementById('pay-qty-label').textContent = `${qty} ${qty === 1 ? 'kaart' : 'kaarten'}`;
     document.getElementById('pay-total-display').textContent = formatEuroClient(total);
+
+    const emailStatusEl = document.getElementById('pay-email-status');
+    if (emailStatusEl) {
+        emailStatusEl.textContent = emailSent && email
+            ? `Bevestigingsmail verstuurd naar ${email}. Rond hieronder je betaling af via iDEAL (bunq.me).`
+            : 'Bewaar je referentiecode hieronder en rond je betaling af via iDEAL (bunq.me).';
+    }
+
+    const finalNotice = document.getElementById('pay-final-notice');
+    const finalText = document.getElementById('pay-final-text');
+    if (finalNotice) finalNotice.classList.add('hidden');
+    if (finalText) {
+        finalText.textContent = `Na het afronden van de bunq.me betaling staat jouw reservering (${refCode}) definitief op naam van ${buyerName}. Aan de deur kom je binnen op naam.`;
+    }
 
     const bunqBtn = document.getElementById('pay-bunq-btn');
     bunqBtn.setAttribute('href', paymentUrl);
@@ -105,6 +119,13 @@ function renderPaymentStep({ refCode, buyerName, show, qty, total, paymentUrl })
     stepPayment.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+function showFinalPaymentNotice() {
+    const finalNotice = document.getElementById('pay-final-notice');
+    if (!finalNotice) return;
+    finalNotice.classList.remove('hidden');
+    finalNotice.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 const uiExports = {
     LOW_STOCK_THRESHOLD,
     formatEuroClient,
@@ -113,7 +134,8 @@ const uiExports = {
     buildBunqTicketUrl,
     getStockLabel,
     applyCardAvailability,
-    renderPaymentStep
+    renderPaymentStep,
+    showFinalPaymentNotice
 };
 
 if (typeof window !== 'undefined') {

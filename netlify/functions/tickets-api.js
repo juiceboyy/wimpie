@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { readTicketState, mutateTicketState, computeShowAvailability } = require('./ticket-store');
+const { sendTicketConfirmationEmail } = require('./ticket-email');
 
 const HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -193,6 +194,57 @@ exports.handler = async (event) => {
             });
         } catch (err) {
             return jsonResponse(500, { error: err.message || 'Vrijgeven mislukt.' });
+        }
+    }
+
+    if (action === 'confirm_email') {
+        const email = typeof body.email === 'string' ? body.email.trim() : '';
+        const buyerName = typeof body.buyerName === 'string' ? body.buyerName.trim() : '';
+        const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 200) : '';
+        const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+        const hasUrlInName = /https?:\/\//i.test(buyerName);
+
+        if (!refCode || !isEmailValid || !buyerName || buyerName.length > 120 || hasUrlInName) {
+            return jsonResponse(400, { error: 'Ongeldige gegevens voor bevestigingsmail.' });
+        }
+
+        try {
+            const state = await readTicketState(event);
+            const entry = (state.recentRefs || []).find(r => r.refCode === refCode);
+            if (!entry) {
+                return jsonResponse(404, { error: 'Onbekende reserveringscode.' });
+            }
+            if (entry.emailed === true) {
+                return jsonResponse(200, { ok: true, emailSent: true, alreadySent: true });
+            }
+            const show = getVisibleShowsMap().get(entry.slug);
+            if (!show) {
+                return jsonResponse(404, { error: 'Show niet gevonden.' });
+            }
+
+            const mailResult = await sendTicketConfirmationEmail({
+                show,
+                refCode,
+                buyerName,
+                email,
+                quantity: entry.qty,
+                notes
+            });
+
+            if (mailResult.sent) {
+                await mutateTicketState(event, (draft) => {
+                    const target = draft.recentRefs.find(r => r.refCode === refCode);
+                    if (target) target.emailed = true;
+                }, `Bevestigingsmail verstuurd ${refCode} [skip ci]`);
+            }
+
+            return jsonResponse(200, {
+                ok: true,
+                emailSent: Boolean(mailResult.sent),
+                reason: mailResult.reason || null
+            });
+        } catch (err) {
+            return jsonResponse(500, { error: err.message || 'Kon bevestigingsmail niet versturen.' });
         }
     }
 
