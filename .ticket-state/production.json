@@ -1,15 +1,17 @@
 {
-  "counts": {},
+  "counts": {
+    "show-8-januari": 1
+  },
   "recentRefs": [
     {
       "refCode": "WIM-8JANUA-172",
       "paymentId": "tr_6QbvaPZv4UVWy6iDzpTaJ",
       "slug": "show-8-januari",
       "qty": 1,
-      "paid": false,
+      "paid": true,
       "emailed": false,
       "at": "2026-12-04T15:55:34.375Z"
     }
   ],
-  "updatedAt": "2026-12-04T15:55:34.376Z"
+  "updatedAt": "2026-12-04T15:56:05.141Z"
 }
