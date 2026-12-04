@@ -39,6 +39,7 @@ if (!process.env.ADMIN_PIN) {
 
 const adminApiHandler = require('./netlify/functions/admin-api').handler;
 const ticketsApiHandler = require('./netlify/functions/tickets-api').handler;
+const mollieWebhookHandler = require('./netlify/functions/mollie-webhook').handler;
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -75,8 +76,10 @@ const server = http.createServer(async (req, res) => {
         pathname = '/tickets.html';
     }
 
-    // Publieke Tickets API intercept
-    if (pathname === '/api/tickets-api' || pathname === '/.netlify/functions/tickets-api') {
+    // Publieke Tickets API & Mollie Webhook intercept
+    if (pathname === '/api/tickets-api' || pathname === '/.netlify/functions/tickets-api' ||
+        pathname === '/api/mollie-webhook' || pathname === '/.netlify/functions/mollie-webhook') {
+        const targetHandler = pathname.includes('mollie-webhook') ? mollieWebhookHandler : ticketsApiHandler;
         const chunks = [];
         req.on('data', chunk => chunks.push(chunk));
         req.on('end', async () => {
@@ -88,7 +91,7 @@ const server = http.createServer(async (req, res) => {
                 body: rawBody
             };
             try {
-                const response = await ticketsApiHandler(event, {});
+                const response = await targetHandler(event, {});
                 res.writeHead(response.statusCode, response.headers || {});
                 res.end(response.body);
             } catch (err) {

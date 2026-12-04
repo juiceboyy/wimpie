@@ -1,5 +1,5 @@
 /**
- * tickets.js - Interactieve 2-staps ticket & gastenlijst module met cap-controle, bunq.me iDEAL & QR-code
+ * tickets.js - Interactieve ticketmodule met cap-controle en Mollie iDEAL checkout
  */
 
 const ui = typeof window !== 'undefined' && window.ticketsUi
@@ -30,7 +30,7 @@ function initTicketsModule() {
     const submitBtn = document.getElementById('ticket-submit-btn');
     const errorEl = document.getElementById('ticket-form-error');
     const stepForm = document.getElementById('ticket-step-form');
-    const stepPayment = document.getElementById('ticket-step-payment');
+    const statusPanel = document.getElementById('ticket-order-status');
 
     function getSelectedShow() {
         return showMap.get(showSelect?.value) || shows[0] || null;
@@ -80,7 +80,7 @@ function initTicketsModule() {
             submitBtn.disabled = isSoldOut;
             submitBtn.classList.toggle('opacity-50', isSoldOut);
             submitBtn.classList.toggle('cursor-not-allowed', isSoldOut);
-            submitBtn.textContent = isSoldOut ? 'Uitverkocht' : 'Reserveer & Ga naar Betalen';
+            submitBtn.textContent = isSoldOut ? 'Uitverkocht' : `Betaal ${ui.formatEuroClient(total)} via iDEAL`;
         }
     }
 
@@ -109,18 +109,66 @@ function initTicketsModule() {
         }
     }
 
-    const paramShow = new URLSearchParams(window.location.search).get('show');
+    async function checkReturnedOrder(orderRef) {
+        ui.renderOrderStatus('loading');
+        for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+                const res = await fetch(`/api/tickets-api?action=status&order=${encodeURIComponent(orderRef)}`, { cache: 'no-store' });
+                if (res.status === 404) {
+                    ui.renderOrderStatus('failed', { message: 'Deze bestelling is niet gevonden. Controleer of je betaling is gelukt of mail naar wimpieweg@gmail.com.' });
+                    return;
+                }
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data.paid) {
+                    ui.renderOrderStatus('paid', data);
+                    loadLiveAvailability();
+                    return;
+                }
+                if (res.ok && (data.status === 'open' || data.status === 'pending')) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    continue;
+                }
+                ui.renderOrderStatus('failed', { message: 'De betaling is geannuleerd of niet afgerond. Er is niets gereserveerd en niets afgeschreven.' });
+                return;
+            } catch (_) {
+                await new Promise(r => setTimeout(r, 1500));
+            }
+        }
+        ui.renderOrderStatus('failed', { message: 'De betaling kon nog niet worden bevestigd. Heb je wel betaald? Mail even naar wimpieweg@gmail.com met je naam.' });
+    }
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const paramShow = searchParams.get('show');
+    const paramOrder = searchParams.get('order');
+
     if (paramShow && showMap.has(paramShow)) selectShow(paramShow);
     else if (shows[0]) selectShow(shows[0].slug);
+
     loadLiveAvailability();
+    if (paramOrder) {
+        checkReturnedOrder(paramOrder);
+    }
+
+    function returnToForm() {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('order');
+        window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+        statusPanel?.classList.add('hidden');
+        stepForm?.classList.remove('hidden');
+        loadLiveAvailability();
+    }
+
+    document.getElementById('order-back-btn')?.addEventListener('click', () => {
+        form.reset();
+        selectShow(shows[0]?.slug || '');
+        returnToForm();
+    });
+    document.getElementById('order-retry-btn')?.addEventListener('click', returnToForm);
 
     document.querySelectorAll('[data-select-show]').forEach(btn => {
         btn.addEventListener('click', () => {
             selectShow(btn.getAttribute('data-select-show'));
-            if (stepPayment && !stepPayment.classList.contains('hidden')) {
-                stepPayment.classList.add('hidden');
-                stepForm.classList.remove('hidden');
-            }
+            if (statusPanel && !statusPanel.classList.contains('hidden')) returnToForm();
             form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
     });
@@ -136,22 +184,6 @@ function initTicketsModule() {
         updateSummary();
     });
 
-    async function releaseReservedTickets(showSlug, refCode) {
-        if (window.location.protocol === 'file:') return;
-        try {
-            const res = await fetch('/api/tickets-api', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'release', showSlug, refCode })
-            });
-            const body = res.ok ? await res.json() : null;
-            if (body && body.availability) {
-                setAvailability(showSlug, body.availability);
-                updateSummary();
-            }
-        } catch (_) { /* best effort rollback */ }
-    }
-
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         showError('');
@@ -160,112 +192,44 @@ function initTicketsModule() {
         const existingInfo = show ? availabilityMap.get(show.slug) : null;
         if (!show || show.status === 'sold_out' || (existingInfo && existingInfo.soldOut)) return;
 
-        const recaptchaField = form.querySelector('[name="g-recaptcha-response"]');
-        if (recaptchaField && !recaptchaField.value.trim()) {
-            showError('Vink eerst "Ik ben geen robot" aan voordat je reserveert.');
-            return;
-        }
-
         const qty = Math.max(1, Math.min(getMaxAllowedQty(show), parseInt(qtyInput?.value || '1', 10) || 1));
-        const total = (Number(show.price) || 0) * qty;
-        const refCode = ui.generateRefCode(show.slug);
         const buyerName = (document.getElementById('ticket-name')?.value || '').trim();
         const email = (document.getElementById('ticket-email')?.value || '').trim();
+        const phone = (document.getElementById('ticket-phone')?.value || '').trim();
         const notes = (document.getElementById('ticket-notes')?.value || '').trim();
 
-        document.getElementById('ticket-ref-input').value = refCode;
-        document.getElementById('ticket-total-input').value = ui.formatEuroClient(total);
-        document.getElementById('ticket-show-title-input').value = show.title;
-        document.getElementById('ticket-show-date-input').value = show.date;
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.textContent = 'Beschikbaarheid controleren...';
+            submitBtn.textContent = 'Doorsturen naar iDEAL...';
         }
 
-        const isLocal = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
-        let reservedServerSide = false;
-
-        if (window.location.protocol !== 'file:') {
-            try {
-                const capRes = await fetch('/api/tickets-api', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: 'reserve', showSlug: show.slug, quantity: qty, refCode })
-                });
-                const capData = await capRes.json().catch(() => ({}));
-                if (capRes.status === 409) {
-                    setAvailability(show.slug, {
-                        ...(existingInfo || { slug: show.slug, maxTickets: capData.maxTickets || 0 }),
-                        sold: capData.sold ?? (existingInfo ? existingInfo.sold : 0),
-                        remaining: capData.remaining ?? 0,
-                        soldOut: Boolean(capData.soldOut),
-                        lowStock: !capData.soldOut && Number(capData.remaining) > 0 && Number(capData.remaining) < ui.LOW_STOCK_THRESHOLD
-                    });
-                    updateSummary();
-                    showError(capData.error || 'Niet genoeg kaarten meer beschikbaar.');
-                    return;
-                }
-                if (capRes.ok && capData.availability) {
-                    reservedServerSide = true;
-                    setAvailability(show.slug, capData.availability);
-                    updateSummary();
-                } else if (!capRes.ok && !isLocal) {
-                    throw new Error(capData.error || 'Reservering controleren mislukt.');
-                }
-            } catch (_) {
-                if (!isLocal) {
-                    showError('Kon beschikbaarheid niet controleren. Probeer opnieuw of bel 06-28143815.');
-                    updateSummary();
-                    return;
-                }
-            }
-        }
-
-        if (submitBtn) submitBtn.textContent = 'Reservering opslaan...';
         try {
-            const res = await fetch('/tickets', {
+            const res = await fetch('/api/tickets-api', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: new URLSearchParams(new FormData(form)).toString()
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'create_payment', showSlug: show.slug, quantity: qty, buyerName, email, phone, notes })
             });
-            if (!res.ok && !isLocal) throw new Error('Server gaf geen bevestiging');
-        } catch (_) {
-            if (!isLocal) {
-                if (reservedServerSide) await releaseReservedTickets(show.slug, refCode);
-                showError('Opslaan op gastenlijst mislukt. Bel 06-28143815 of mail wimpieweg@gmail.com.');
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 409) {
+                setAvailability(show.slug, {
+                    ...(existingInfo || { slug: show.slug, maxTickets: data.maxTickets || 0 }),
+                    sold: data.sold ?? (existingInfo ? existingInfo.sold : 0),
+                    remaining: data.remaining ?? 0,
+                    soldOut: Boolean(data.soldOut),
+                    lowStock: !data.soldOut && Number(data.remaining) > 0 && Number(data.remaining) < ui.LOW_STOCK_THRESHOLD
+                });
                 updateSummary();
+                showError(data.error || 'Niet genoeg kaarten meer beschikbaar.');
                 return;
             }
+            if (!res.ok || !data.checkoutUrl) {
+                throw new Error(data.error || 'Kon iDEAL-betaling niet starten.');
+            }
+            window.location.href = data.checkoutUrl;
+        } catch (err) {
+            showError(err.message || 'Kon iDEAL-betaling niet starten. Bel 06-28143815 of mail wimpieweg@gmail.com.');
+            updateSummary();
         }
-
-        let emailSent = false;
-        if (reservedServerSide && email) {
-            try {
-                const mailRes = await fetch('/api/tickets-api', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: 'confirm_email', showSlug: show.slug, refCode, buyerName, email, notes })
-                });
-                const mailData = mailRes.ok ? await mailRes.json().catch(() => ({})) : {};
-                emailSent = Boolean(mailData && mailData.emailSent);
-            } catch (_) { /* email fout blokkeert betaling niet */ }
-        }
-
-        const paymentUrl = ui.buildBunqTicketUrl({ amount: total, refCode, quantity: qty, showDate: show.date, buyerName });
-        ui.renderPaymentStep({ refCode, buyerName, email, show, qty, total, paymentUrl, emailSent });
-        if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
-        updateSummary();
-    });
-
-    document.getElementById('pay-bunq-btn')?.addEventListener('click', () => ui.showFinalPaymentNotice());
-    document.getElementById('pay-done-btn')?.addEventListener('click', () => ui.showFinalPaymentNotice());
-
-    document.getElementById('pay-reset-btn')?.addEventListener('click', () => {
-        form.reset();
-        if (typeof grecaptcha !== 'undefined' && grecaptcha.reset) grecaptcha.reset();
-        selectShow(shows[0]?.slug || '');
-        stepPayment.classList.add('hidden');
-        stepForm.classList.remove('hidden');
     });
 }
 
@@ -277,9 +241,7 @@ if (typeof document !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         formatEuroClient: ui.formatEuroClient,
-        sanitizeDescPart: ui.sanitizeDescPart,
-        generateRefCode: ui.generateRefCode,
-        buildBunqTicketUrl: ui.buildBunqTicketUrl,
+        getStockLabel: ui.getStockLabel,
         initTicketsModule
     };
 }

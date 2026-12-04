@@ -1,49 +1,11 @@
 /**
- * tickets-ui.js - Hulpfuncties voor ticketprijzen, bunq.me URL-opbouw en voorraadweergave
+ * tickets-ui.js - UI-helpers voor voorraadweergave en Mollie orderbevestiging
  */
 
 const LOW_STOCK_THRESHOLD = 15;
 
 function formatEuroClient(amount) {
     return '€ ' + Number(amount || 0).toFixed(2).replace('.', ',');
-}
-
-function sanitizeDescPart(text) {
-    return String(text || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[/?#&]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function generateRefCode(showSlug) {
-    const slugUpper = String(showSlug || 'SHOW')
-        .replace(/^show-?/i, '')
-        .replace(/[^a-z0-9]/gi, '')
-        .toUpperCase()
-        .slice(0, 6) || 'SHOW';
-    const rand = Math.floor(100 + Math.random() * 900);
-    return `WIM-${slugUpper}-${rand}`;
-}
-
-function buildBunqTicketUrl({ amount, refCode, quantity, showDate, buyerName }) {
-    const formattedAmount = Number(amount || 0).toFixed(2);
-    const prefix = `https://bunq.me/Wimpie/${formattedAmount}/`;
-    const shortDate = sanitizeDescPart(showDate).replace(/\b20\d{2}\b/g, '').trim();
-    const rawDesc = [
-        sanitizeDescPart(refCode),
-        `${Number(quantity || 1)}x`,
-        shortDate,
-        sanitizeDescPart(buyerName)
-    ].filter(Boolean).join(' ');
-
-    // Beperk de totale URL onder 98 bytes zodat QR Version 1-6 (max 106 bytes) in qr.js altijd past
-    let desc = rawDesc.slice(0, 56).trim();
-    while (desc.length > 8 && (prefix + encodeURIComponent(desc)).length > 98) {
-        desc = desc.slice(0, -1).trim();
-    }
-    return prefix + encodeURIComponent(desc || 'Tickets');
 }
 
 function getStockLabel(info) {
@@ -82,60 +44,52 @@ function applyCardAvailability(slug, info) {
     }
 }
 
-function renderPaymentStep({ refCode, buyerName, email, show, qty, total, paymentUrl, emailSent }) {
-    document.getElementById('pay-ref-code').textContent = refCode;
-    document.getElementById('pay-guest-name').textContent = buyerName;
-    document.getElementById('pay-show-label').textContent = `${show.title} - ${show.date}`;
-    document.getElementById('pay-qty-label').textContent = `${qty} ${qty === 1 ? 'kaart' : 'kaarten'}`;
-    document.getElementById('pay-total-display').textContent = formatEuroClient(total);
-
-    const emailStatusEl = document.getElementById('pay-email-status');
-    if (emailStatusEl) {
-        emailStatusEl.textContent = emailSent && email
-            ? `Bevestigingsmail verstuurd naar ${email}. Rond hieronder je betaling af via iDEAL (bunq.me).`
-            : 'Bewaar je referentiecode hieronder en rond je betaling af via iDEAL (bunq.me).';
-    }
-
-    const finalNotice = document.getElementById('pay-final-notice');
-    const finalText = document.getElementById('pay-final-text');
-    if (finalNotice) finalNotice.classList.add('hidden');
-    if (finalText) {
-        finalText.textContent = `Na het afronden van de bunq.me betaling staat jouw reservering (${refCode}) definitief op naam van ${buyerName}. Aan de deur kom je binnen op naam.`;
-    }
-
-    const bunqBtn = document.getElementById('pay-bunq-btn');
-    bunqBtn.setAttribute('href', paymentUrl);
-    bunqBtn.querySelector('span').textContent = `Betaal ${formatEuroClient(total)} via iDEAL (bunq.me)`;
-
-    const qrContainer = document.getElementById('pay-bunq-qr');
-    if (qrContainer && typeof createQrSvg === 'function') {
-        qrContainer.innerHTML = createQrSvg(paymentUrl);
-    }
-
+function renderOrderStatus(mode, data = {}) {
+    if (typeof document === 'undefined') return;
     const stepForm = document.getElementById('ticket-step-form');
-    const stepPayment = document.getElementById('ticket-step-payment');
-    stepForm.classList.add('hidden');
-    stepPayment.classList.remove('hidden');
-    stepPayment.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
+    const panel = document.getElementById('ticket-order-status');
+    const loadingEl = document.getElementById('order-status-loading');
+    const paidEl = document.getElementById('order-status-paid');
+    const failedEl = document.getElementById('order-status-failed');
+    if (!panel || !stepForm) return;
 
-function showFinalPaymentNotice() {
-    const finalNotice = document.getElementById('pay-final-notice');
-    if (!finalNotice) return;
-    finalNotice.classList.remove('hidden');
-    finalNotice.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    stepForm.classList.add('hidden');
+    panel.classList.remove('hidden');
+    loadingEl?.classList.toggle('hidden', mode !== 'loading');
+    paidEl?.classList.toggle('hidden', mode !== 'paid');
+    failedEl?.classList.toggle('hidden', mode !== 'failed');
+
+    if (mode === 'paid') {
+        const qty = Number(data.quantity || 1);
+        document.getElementById('order-ref-code').textContent = data.refCode || '';
+        document.getElementById('order-guest-name').textContent = data.buyerName || '';
+        document.getElementById('order-show-label').textContent = [data.showTitle, data.showDate].filter(Boolean).join(' - ');
+        document.getElementById('order-location-label').textContent = data.showLocation || 'Amsterdam';
+        document.getElementById('order-qty-label').textContent = `${qty} ${qty === 1 ? 'kaart' : 'kaarten'}`;
+        document.getElementById('order-total-display').textContent = formatEuroClient(data.total || 0);
+
+        const mailEl = document.getElementById('order-email-status');
+        if (mailEl) {
+            mailEl.textContent = data.emailSent && data.email
+                ? `Bevestigingsmail is verstuurd naar ${data.email}.`
+                : 'Bewaar je referentiecode hieronder als betalingsbewijs.';
+        }
+    } else if (mode === 'failed') {
+        const failText = document.getElementById('order-failed-text');
+        if (failText && data.message) {
+            failText.textContent = data.message;
+        }
+    }
+
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 const uiExports = {
     LOW_STOCK_THRESHOLD,
     formatEuroClient,
-    sanitizeDescPart,
-    generateRefCode,
-    buildBunqTicketUrl,
     getStockLabel,
     applyCardAvailability,
-    renderPaymentStep,
-    showFinalPaymentNotice
+    renderOrderStatus
 };
 
 if (typeof window !== 'undefined') {

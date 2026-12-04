@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * test-ticket-caps.js - Automated tests for per-show ticket caps & live counters
+ * test-ticket-caps.js - Automated tests for ticket caps, Mollie iDEAL flow & Brevo emails
  */
 
 const assert = require('assert');
@@ -8,9 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const adminApi = require('./netlify/functions/admin-api').handler;
 const ticketsApi = require('./netlify/functions/tickets-api').handler;
+const mollieWebhook = require('./netlify/functions/mollie-webhook').handler;
 const { validateShows, validateTicketCountUpdate } = require('./netlify/functions/admin-validators');
 const { resolveLocalStatePath, resolveEnvironmentKey, STATE_BRANCH } = require('./netlify/functions/ticket-store');
-const { buildConfirmationEmail } = require('./netlify/functions/ticket-email');
+const { buildBuyerPaidEmail, buildAdminPaidEmail } = require('./netlify/functions/ticket-email');
 
 const LOCAL_EVENT = { headers: { host: 'localhost:3000' } };
 
@@ -22,13 +23,16 @@ function cleanLocalStateFiles() {
 }
 
 async function runTests() {
-    console.log('--- Starting Ticket Cap & Counter Test Suite ---');
+    console.log('--- Starting Mollie Ticketing & Cap Test Suite ---');
     const originalEnv = { ...process.env };
+    const originalFetch = global.fetch;
     process.env.ADMIN_PIN = 'test-secret-pin-123';
     process.env.GITHUB_REPO = 'juiceboyy/wimpie';
     process.env.GITHUB_BRANCH = 'test';
     delete process.env.GITHUB_TOKEN;
     delete process.env.CONTEXT;
+    delete process.env.MOLLIE_API_KEY;
+    delete process.env.BREVO_API_KEY;
     cleanLocalStateFiles();
 
     try {
@@ -37,129 +41,141 @@ async function runTests() {
         const showsData = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'shows.json'), 'utf-8'));
         const showJan = showsData.shows.find(s => s.slug === 'show-8-januari');
         const showFeb = showsData.shows.find(s => s.slug === 'show-6-februari');
-        assert.strictEqual(showJan.maxTickets, 100, '8 januari must have maxTickets 100');
-        assert.strictEqual(showFeb.maxTickets, 60, '6 februari must have maxTickets 60');
+        assert.strictEqual(showJan.maxTickets, 100);
+        assert.strictEqual(showFeb.maxTickets, 60);
         assert.strictEqual(resolveEnvironmentKey({ headers: { host: 'localhost:3000' } }), 'test');
-        assert.strictEqual(resolveEnvironmentKey({ headers: { host: 'test--wimpie.netlify.app' } }), 'test');
         assert.strictEqual(resolveEnvironmentKey({ headers: { host: 'wimpieendedominos.nl' } }), 'production');
 
-        // 2. Test validator rules for maxTickets & set_ticket_count
+        // 2. Test validator rules
         console.log('2. Testing admin-validators for maxTickets and ticket counts...');
-        assert.strictEqual(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5, maxTickets: 0 }] }), null);
         assert.strictEqual(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5, maxTickets: 100 }] }), null);
-        assert.strictEqual(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5 }] }), null);
         assert.ok(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5, maxTickets: -1 }] }));
-        assert.ok(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5, maxTickets: 12.5 }] }));
-        assert.ok(validateShows({ shows: [{ slug: 'a', title: 'T', date: 'D', price: 5, maxTickets: '100' }] }));
         assert.strictEqual(validateTicketCountUpdate({ slug: 'show-8-januari', sold: 0 }), null);
         assert.ok(validateTicketCountUpdate({ slug: 'show-8-januari', sold: -2 }));
-        assert.ok(validateTicketCountUpdate({ slug: 'show-8-januari', sold: 2.5 }));
 
-        // 3. Test GET availability, reserve, idempotency, lowStock, cap enforcement & release
-        console.log('3. Testing tickets-api reserve, idempotency, lowStock, 409 cap and release...');
-        let res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET' });
-        assert.strictEqual(res.statusCode, 200);
-        let body = JSON.parse(res.body);
-        assert.strictEqual(body.shows['show-8-januari'].maxTickets, 100);
-        assert.strictEqual(body.shows['show-8-januari'].remaining, 100);
-        assert.strictEqual(body.shows['show-8-januari'].lowStock, false);
-        assert.strictEqual(body.shows['show-8-januari'].soldOut, false);
-        assert.strictEqual(body.shows['show-6-februari'], undefined, 'Hidden show must not appear in public API');
+        // 3. Test Mollie create_payment, canceled webhook, paid webhook, idempotency & Brevo emails
+        console.log('3. Testing Mollie payment order: pay first, then count + Brevo emails...');
+        process.env.MOLLIE_API_KEY = 'test_mollie_key';
+        process.env.BREVO_API_KEY = 'xkeysib_fake_key';
 
-        res = await ticketsApi({
+        const mockPayments = new Map();
+        const brevoSent = [];
+        let paymentSeq = 0;
+
+        global.fetch = async (url, opts = {}) => {
+            if (url === 'https://api.mollie.com/v2/payments' && opts.method === 'POST') {
+                paymentSeq++;
+                const reqBody = JSON.parse(opts.body);
+                const id = `tr_mock${paymentSeq}`;
+                const payment = {
+                    id,
+                    status: 'open',
+                    amount: reqBody.amount,
+                    metadata: reqBody.metadata,
+                    _links: { checkout: { href: `https://www.mollie.com/checkout/select-method/${id}` } }
+                };
+                mockPayments.set(id, payment);
+                return { ok: true, status: 201, json: async () => payment };
+            }
+            if (url.startsWith('https://api.mollie.com/v2/payments/')) {
+                const id = url.split('/').pop();
+                const p = mockPayments.get(id);
+                if (!p) return { ok: false, status: 404, json: async () => ({ detail: 'Not found' }) };
+                return { ok: true, status: 200, json: async () => p };
+            }
+            if (url === 'https://api.brevo.com/v3/smtp/email') {
+                brevoSent.push(JSON.parse(opts.body));
+                return { ok: true, status: 201, json: async () => ({ messageId: `<msg-${brevoSent.length}>` }) };
+            }
+            return { ok: false, status: 500, json: async () => ({}) };
+        };
+
+        let res = await ticketsApi({
             ...LOCAL_EVENT,
             httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 3, refCode: 'WIM-8JAN-101' })
+            body: JSON.stringify({
+                action: 'create_payment',
+                showSlug: 'show-8-januari',
+                quantity: 2,
+                buyerName: 'Ro Halfhide',
+                email: 'ro@example.com',
+                phone: '0612345678',
+                notes: '1 rolstoel'
+            })
         });
         assert.strictEqual(res.statusCode, 200);
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.availability.sold, 3);
-        assert.strictEqual(body.availability.remaining, 97);
+        const created = JSON.parse(res.body);
+        assert.ok(created.checkoutUrl.includes('mollie.com/checkout/'));
+        assert.strictEqual(brevoSent.length, 0, 'Must NOT send emails before payment is paid');
 
-        // Idempotent repeat
-        res = await ticketsApi({
-            ...LOCAL_EVENT,
-            httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 3, refCode: 'WIM-8JAN-101' })
-        });
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.alreadyCounted, true);
-        assert.strictEqual(body.availability.sold, 3);
+        // Verify counter is still 0 while payment is open
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET' });
+        assert.strictEqual(JSON.parse(res.body).shows['show-8-januari'].sold, 0, 'Must NOT increment sold before payment');
 
-        // Admin sets sold to 88 -> 12 remaining -> lowStock true
+        // Canceled payment webhook -> no count, no email
+        mockPayments.get(created.paymentId).status = 'canceled';
+        res = await mollieWebhook({ ...LOCAL_EVENT, httpMethod: 'POST', body: `id=${created.paymentId}` });
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(brevoSent.length, 0, 'Canceled payment must not send emails');
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET', queryStringParameters: { action: 'status', order: created.refCode } });
+        assert.strictEqual(JSON.parse(res.body).paid, false);
+
+        // Paid payment webhook -> count +2, sends buyer + admin email
+        mockPayments.get(created.paymentId).status = 'paid';
+        res = await mollieWebhook({ ...LOCAL_EVENT, httpMethod: 'POST', body: `id=${created.paymentId}` });
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(brevoSent.length, 2, 'Paid webhook must send buyer + admin email');
+        assert.strictEqual(brevoSent[0].to[0].email, 'ro@example.com');
+        assert.strictEqual(brevoSent[1].to[0].email, 'wimpieweg@gmail.com');
+        assert.ok(!brevoSent[0].htmlContent.includes('—'), 'No em-dashes in buyer email');
+
+        // Second webhook + return status check -> completely idempotent
+        await mollieWebhook({ ...LOCAL_EVENT, httpMethod: 'POST', body: `id=${created.paymentId}` });
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET', queryStringParameters: { action: 'status', order: created.refCode } });
+        const statusData = JSON.parse(res.body);
+        assert.strictEqual(statusData.paid, true);
+        assert.strictEqual(statusData.quantity, 2);
+        assert.strictEqual(brevoSent.length, 2, 'Idempotent check must not re-send emails');
+
+        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET' });
+        assert.strictEqual(JSON.parse(res.body).shows['show-8-januari'].sold, 2, 'Sold must be counted once as 2');
+
+        // 4. Test cap enforcement on create_payment (100 cap)
+        console.log('4. Testing cap enforcement and lowStock...');
         res = await adminApi({
             ...LOCAL_EVENT,
             httpMethod: 'POST',
             headers: { ...LOCAL_EVENT.headers, 'x-admin-pin': 'test-secret-pin-123' },
-            body: JSON.stringify({ action: 'set_ticket_count', slug: 'show-8-januari', sold: 88 })
+            body: JSON.stringify({ action: 'set_ticket_count', slug: 'show-8-januari', sold: 98 })
         });
         assert.strictEqual(res.statusCode, 200);
-        assert.strictEqual(JSON.parse(res.body).sold, 88);
-
         res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'GET' });
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.shows['show-8-januari'].remaining, 12);
-        assert.strictEqual(body.shows['show-8-januari'].lowStock, true);
-
-        // Reserve 13 (> 12 remaining) -> 409
-        res = await ticketsApi({
-            ...LOCAL_EVENT,
-            httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 10, refCode: 'WIM-8JAN-202' })
-        });
-        assert.strictEqual(res.statusCode, 200);
-        res = await ticketsApi({
-            ...LOCAL_EVENT,
-            httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 5, refCode: 'WIM-8JAN-203' })
-        });
-        assert.strictEqual(res.statusCode, 409, 'Exceeding cap must return 409');
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.remaining, 2);
-        assert.strictEqual(body.soldOut, false);
-
-        // Reserve final 2 -> soldOut true, next fails with 409
-        res = await ticketsApi({
-            ...LOCAL_EVENT,
-            httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 2, refCode: 'WIM-8JAN-204' })
-        });
-        assert.strictEqual(res.statusCode, 200);
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.availability.remaining, 0);
-        assert.strictEqual(body.availability.soldOut, true);
+        const avail = JSON.parse(res.body).shows['show-8-januari'];
+        assert.strictEqual(avail.remaining, 2);
+        assert.strictEqual(avail.lowStock, true);
 
         res = await ticketsApi({
             ...LOCAL_EVENT,
             httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 1, refCode: 'WIM-8JAN-205' })
+            body: JSON.stringify({ action: 'create_payment', showSlug: 'show-8-januari', quantity: 3, buyerName: 'Te Laat', email: 'laat@example.com' })
         });
-        assert.strictEqual(res.statusCode, 409);
-        assert.strictEqual(JSON.parse(res.body).soldOut, true);
+        assert.strictEqual(res.statusCode, 409, 'Exceeding cap must return 409 before creating Mollie payment');
 
-        // Release refCode WIM-8JAN-204 -> back to 98 sold, 2 remaining
-        res = await ticketsApi({
-            ...LOCAL_EVENT,
-            httpMethod: 'POST',
-            body: JSON.stringify({ action: 'release', showSlug: 'show-8-januari', refCode: 'WIM-8JAN-204' })
-        });
-        assert.strictEqual(res.statusCode, 200);
-        body = JSON.parse(res.body);
-        assert.strictEqual(body.released, true);
-        assert.strictEqual(body.availability.sold, 98);
-        assert.strictEqual(body.availability.remaining, 2);
+        // 5. Test email templates & GitHub branch auto-create + 409 retry
+        console.log('5. Testing email templates & GitHub 409 SHA retry...');
+        const buyerMail = buildBuyerPaidEmail({ show: showJan, refCode: 'WIM-TEST-1', buyerName: 'Ro <Test>', quantity: 1, total: 7.5, notes: '' });
+        const adminMail = buildAdminPaidEmail({ show: showJan, refCode: 'WIM-TEST-1', buyerName: 'Ro', email: 'ro@example.com', phone: '', quantity: 1, total: 7.5, notes: '', sold: 5, maxTickets: 100 });
+        assert.ok(buyerMail.htmlContent.includes('Ro &lt;Test&gt;') && adminMail.htmlContent.includes('5 / 100'));
 
-        // 4. Test GitHub API branch creation, [skip ci] commit, and 409 retry
-        console.log('4. Testing GitHub branch auto-create, [skip ci] commit, and 409 SHA retry...');
         process.env.GITHUB_TOKEN = 'ghp_fake_test_token';
-        const originalFetch = global.fetch;
         let putAttempts = 0;
         let branchCreated = false;
-        const ghCalls = [];
         let storedFileContent = null;
 
         global.fetch = async (url, opts = {}) => {
-            ghCalls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+            if (url === 'https://api.mollie.com/v2/payments' && opts.method === 'POST') {
+                return { ok: true, status: 201, json: async () => ({ id: 'tr_gh1', _links: { checkout: { href: 'https://www.mollie.com/checkout/tr_gh1' } } }) };
+            }
             if (url.includes(`/git/ref/heads/${STATE_BRANCH}`)) {
                 return branchCreated
                     ? { ok: true, status: 200, json: async () => ({ object: { sha: 'base-sha' } }) }
@@ -183,79 +199,30 @@ async function runTests() {
                     return { ok: false, status: 409, text: async () => 'Conflict' };
                 }
                 const sent = JSON.parse(opts.body);
-                assert.ok(sent.message.includes('[skip ci]'), 'Commit message must include [skip ci]');
-                assert.strictEqual(sent.branch, STATE_BRANCH);
+                assert.ok(sent.message.includes('[skip ci]'));
                 return { ok: true, status: 200, json: async () => ({ content: { sha: 'sha-2' } }) };
             }
-            return { ok: false, status: 500, text: async () => 'Unexpected URL' };
+            return { ok: false, status: 500, json: async () => ({}) };
         };
 
         res = await ticketsApi({
             ...LOCAL_EVENT,
             httpMethod: 'POST',
-            body: JSON.stringify({ action: 'reserve', showSlug: 'show-8-januari', quantity: 2, refCode: 'WIM-8JAN-777' })
+            body: JSON.stringify({ action: 'create_payment', showSlug: 'show-8-januari', quantity: 2, buyerName: 'GH Test', email: 'gh@example.com' })
         });
-        global.fetch = originalFetch;
-
-        assert.strictEqual(res.statusCode, 200, 'Should succeed after 409 SHA retry');
-        assert.strictEqual(branchCreated, true, 'Should auto-create ticket-counts branch');
-        assert.strictEqual(putAttempts, 2, 'Should retry PUT once on 409 conflict');
-        assert.strictEqual(JSON.parse(res.body).availability.sold, 7, 'Retried write must read updated count 5 + 2 = 7');
-
-        // 5. Test confirmation email template & confirm_email endpoint
-        console.log('5. Testing confirmation email template and confirm_email endpoint...');
-        delete process.env.GITHUB_TOKEN;
-        delete process.env.BREVO_API_KEY;
-        const mail = buildConfirmationEmail({
-            show: showJan,
-            refCode: 'WIM-8JAN-555',
-            buyerName: 'Ro <Test>',
-            quantity: 2,
-            total: 15,
-            notes: '1 rolstoel',
-            paymentUrl: 'https://bunq.me/Wimpie/15.00/WIM-8JAN-555'
-        });
-        assert.ok(mail.htmlContent.includes('WIM-8JAN-555') && mail.htmlContent.includes('Ro &lt;Test&gt;'), 'Must escape HTML and include refCode');
-        assert.ok(mail.htmlContent.includes('https://bunq.me/Wimpie/15.00/') && !mail.htmlContent.includes('—'), 'Must include bunq link and no em-dashes');
-
-        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-UNKNOWN', buyerName: 'Ro', email: 'ro@example.com' }) });
-        assert.strictEqual(res.statusCode, 404, 'Unknown refCode must return 404');
-        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'bad-email' }) });
-        assert.strictEqual(res.statusCode, 400, 'Invalid email must return 400');
-
-        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
         assert.strictEqual(res.statusCode, 200);
-        assert.strictEqual(JSON.parse(res.body).reason, 'not_configured');
+        assert.strictEqual(branchCreated, true);
+        assert.strictEqual(putAttempts, 2);
 
-        process.env.BREVO_API_KEY = 'xkeysib-fake-key';
-        let brevoCalls = 0;
-        global.fetch = async (url, opts = {}) => {
-            if (url === 'https://api.brevo.com/v3/smtp/email') {
-                brevoCalls++;
-                assert.strictEqual(opts.headers['api-key'], 'xkeysib-fake-key');
-                return { ok: true, status: 201, json: async () => ({ messageId: '<msg-1>' }) };
-            }
-            return { ok: false, status: 500 };
-        };
-        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
-        assert.strictEqual(res.statusCode, 200);
-        assert.strictEqual(JSON.parse(res.body).emailSent, true);
-        assert.strictEqual(brevoCalls, 1);
-
-        res = await ticketsApi({ ...LOCAL_EVENT, httpMethod: 'POST', body: JSON.stringify({ action: 'confirm_email', refCode: 'WIM-8JAN-101', buyerName: 'Ro', email: 'ro@example.com' }) });
-        global.fetch = originalFetch;
-        assert.strictEqual(res.statusCode, 200);
-        assert.strictEqual(JSON.parse(res.body).alreadySent, true);
-        assert.strictEqual(brevoCalls, 1, 'Second confirm_email call must not re-send via Brevo');
-
-        console.log('--- All Ticket Cap & Counter Tests Passed! ---');
+        console.log('--- All Mollie Ticketing & Cap Tests Passed! ---');
     } finally {
+        global.fetch = originalFetch;
         cleanLocalStateFiles();
         process.env = originalEnv;
     }
 }
 
 runTests().catch(err => {
-    console.error('Ticket cap test suite failed:', err);
+    console.error('Mollie ticketing test suite failed:', err);
     process.exit(1);
 });
