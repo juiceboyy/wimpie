@@ -68,6 +68,11 @@
   status = 200
 
 [[redirects]]
+  from = "/dagbesteding"
+  to = "/dagbesteding/index.html"
+  status = 200
+
+[[redirects]]
   from = "/tickets"
   to = "/tickets.html"
   status = 200
