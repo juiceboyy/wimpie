@@ -78,7 +78,7 @@ function playSpeechSynthesisFallback() {
     }
 
     window.speechSynthesis.cancel();
-    const textToRead = "Welkom bij Wimpie en de Domino's! Je bent mooi zoals je bent. Kom gezellig muziek maken, zingen, drummen of gitaar spelen bij onze muziekgroep in Amsterdam. Op maandag hebben we de Band en schrijven we eigen liedjes. Op dinsdag en vanaf 21 januari ook op donderdag hebben we muziekbeleving en ontspanning. Wil je meedoen of kennismaken? Bel ons op 06 28 14 38 15!";
+    const textToRead = "Welkom bij Wimpie en de Domino's! Je bent mooi zoals je bent. Kom gezellig muziek maken, zingen, drummen of gitaar spelen bij onze muziekgroep in Amsterdam. Op maandag hebben we de Band en schrijven we eigen liedjes. Op dinsdag en vanaf 21 januari ook op donderdag draait het om muziekbeleving, creativiteit, plezier en nieuwe dingen leren op een veilige plek. Wil je meedoen of kennismaken? Bel ons op 06 28 14 38 15!";
 
     const utterance = new SpeechSynthesisUtterance(textToRead);
     utterance.lang = 'nl-NL';
