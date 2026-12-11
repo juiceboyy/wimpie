@@ -36,7 +36,7 @@
       "slug": "show-8-januari",
       "qty": 2,
       "paid": true,
-      "emailed": false,
+      "emailed": true,
       "at": "2026-12-11T12:57:14.267Z"
     }
   ],
