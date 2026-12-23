@@ -1,6 +1,6 @@
 {
   "counts": {
-    "show-8-januari": 7
+    "show-8-januari": 9
   },
   "recentRefs": [
     {
@@ -53,10 +53,10 @@
       "paymentId": "tr_FLSrYCceNtPRE6yVhyKbJ",
       "slug": "show-8-januari",
       "qty": 2,
-      "paid": false,
+      "paid": true,
       "emailed": false,
       "at": "2026-12-23T15:32:09.240Z"
     }
   ],
-  "updatedAt": "2026-12-23T15:32:09.242Z"
+  "updatedAt": "2026-12-23T15:32:58.182Z"
 }
